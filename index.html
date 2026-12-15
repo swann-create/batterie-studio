@@ -57,12 +57,14 @@ header p{margin:6px 0 0;color:#f1c9bd}
   <div class="panel">
     <h2>Source</h2>
     <div class="row"><input id="url" type="text" style="flex:1" placeholder="Lien YouTube"><button id="loadYt">Charger</button></div>
+    <div class="row"><button id="trans" class="on">🥁 Transcrire la batterie</button><span id="tstat" class="small" role="status"></span></div>
     <div class="row"><label for="file">Ou un fichier de ton Mac :</label><input id="file" type="file" accept="video/*,audio/*"></div>
     <div class="row"><button id="noVid">Partition seule (sans vidéo)</button></div>
     <h2>Calage sur la musique</h2>
     <div class="row"><label for="bpm">Tempo</label><input id="bpm" type="number" min="30" max="300" step="0.1" style="width:90px"><button id="tap">Tap</button></div>
     <div class="row"><label for="off">Mesure 1 à</label><input id="off" type="number" step="0.01" style="width:100px"><span class="small">s</span><button id="offNow">= maintenant</button><button id="offM">−0,05</button><button id="offP">+0,05</button></div>
-    <p class="small">Mets la vidéo pile sur le premier temps de la batterie, clique « = maintenant », puis tape le tempo avec « Tap ».</p>
+    <div class="row"><label>Décaler la partition d'un temps</label><button id="beatM">◀</button><button id="beatP">▶</button></div>
+    <p class="small">Si la transcription semble décalée (caisse claire sur 1 et 3), utilise les flèches « décaler d'un temps ». Sinon, mets la vidéo pile sur le premier temps de la batterie, clique « = maintenant », puis tape le tempo avec « Tap ».</p>
     <h2>Pratique</h2>
     <div class="row" id="speeds"></div>
     <div class="row"><button id="loopBtn">Boucle</button><label for="la">mesures</label><input id="la" type="number" min="1" style="width:70px"><label for="lb">à</label><input id="lb" type="number" min="1" style="width:70px"></div>
@@ -242,6 +244,26 @@ $('#psAll').onclick=()=>{const c=clip||JSON.stringify(S.measures[sel]);snap();fo
 function doUndo(){const u=undoS.pop();if(!u)return;S.measures=JSON.parse(u);save();go(sel)}
 $('#undo').onclick=doUndo;
 $('#lis').onclick=()=>{A();const st=60/S.bpm/4/rate;for(let i=0;i<16;i++)hitStep(sel,i,i*st)};
+
+/* ---------- Moteur de transcription ---------- */
+const ENG=location.port==='5050'?'':'http://localhost:5050';
+const tstat=t=>{$('#tstat').textContent=t};
+$('#beatM').onclick=()=>{S.offset-=60/S.bpm;save();syncInputs()};
+$('#beatP').onclick=()=>{S.offset+=60/S.bpm;save();syncInputs()};
+function applyRes(res){snap();S.measures=res.measures;S.bpm=res.bpm;S.offset=res.offset;if(res.yt)S.yt=res.yt;save();syncInputs();
+ $('#sample').textContent='Transcription automatique'+(res.title?' de « '+res.title+' »':'')+' : '+res.measures.length+' mesures. Elle peut contenir des erreurs : corrige-les dans la grille.';
+ go(0);tstat('Partition prête ✔');if(res.yt&&(src!=='yt'||!ytOk))loadYt(res.yt)}
+async function poll(id){
+ try{const d=await (await fetch(ENG+'/status/'+id)).json();
+  if(d.error){tstat('Erreur : '+d.error);$('#trans').disabled=false;return}
+  if(d.done){applyRes(d.result);$('#trans').disabled=false;return}
+  tstat(d.stage+(d.progress?' '+d.progress+' %':''))}catch(e){tstat('Le moteur ne répond plus. Vérifie qu’il tourne toujours sur ton Mac.');$('#trans').disabled=false;return}
+ setTimeout(()=>poll(id),1500)}
+$('#trans').onclick=async()=>{
+ const u=$('#url').value.trim();if(!ytId(u)){tstat('Colle d’abord un lien YouTube.');return}
+ $('#trans').disabled=true;tstat('Connexion au moteur…');
+ try{const r=await fetch(ENG+'/transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:u})});poll((await r.json()).id)}
+ catch(e){$('#trans').disabled=false;tstat('Moteur introuvable : lance « Batterie Studio » sur ton Mac (ou ouvre http://localhost:5050), puis réessaie.')}};
 
 /* ---------- Export / import ---------- */
 $('#exp').onclick=()=>{const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='partition-batterie.json';document.body.appendChild(a);a.click();a.remove()};
