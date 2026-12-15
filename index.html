@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Batterie Studio</title>
+<meta name="claude:search" content="Application pour jouer de la batterie par-dessus une vidéo YouTube ou un fichier vidéo, avec une partition de batterie qui défile en rythme. On écrit et corrige les coups dans une grille, on écoute la partition, on ralentit et on boucle des mesures. Ressemble à un lecteur play-along de type Songsterr pour batteurs.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4efe9,#1a0c12);--band:#3a0f1e;--ink:light-dark(#22141a,#f3e9e4);--mute:light-dark(#6d5a61,#b9a7ad);--card:light-dark(#fff,#26141b);--line:light-dark(#e2d6d0,#43262f);--acc:#ff5a36;--paper:#fffdf9;--notes:#1d1216}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;font-size:15px;color:inherit}
+button{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button:hover{border-color:var(--acc)}button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+input[type=text],input[type=number]{min-height:40px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:16px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--band);color:#fff;padding:18px 0 22px}
+header h1{margin:0;font-size:clamp(30px,5vw,46px);line-height:1.05;font-weight:800}
+header p{margin:6px 0 0;color:#f1c9bd}
+.top{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px;margin-top:18px}
+@media(max-width:860px){.top{grid-template-columns:minmax(0,1fr)}}
+.stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;position:relative}
+.stage>div,.stage video,.stage iframe{width:100%;height:100%;display:block;border:0}
+#msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#f3e9e4;padding:20px;font-size:15px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:12px;align-content:start}
+.panel h2{margin:0;font-size:17px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row label{font-size:14px;color:var(--mute)}
+.small{font-size:13px;color:var(--mute);margin:0}
+#play{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:800;min-width:110px}
+#clock{font-variant-numeric:tabular-nums;font-weight:600}
+</style>
+<header><div class="wrap">
+<h1>Batterie Studio</h1>
+<p>Joue par-dessus la vidéo pendant que la partition défile. Première version : partie « jouer » et éditeur.</p>
+</div></header>
+
+<div class="wrap top">
+  <div>
+    <div class="stage"><div id="yt"></div><video id="vid" playsinline hidden></video><div id="msg">Chargement de la vidéo…</div></div>
+    <div class="row" style="margin-top:10px">
+      <button id="play">▶ Jouer</button>
+      <button id="back">⟲ Début</button>
+      <span id="clock">0:00.0 · mesure –</span>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Source</h2>
+    <div class="row"><input id="url" type="text" style="flex:1" placeholder="Lien YouTube"><button id="loadYt">Charger</button></div>
+    <div class="row"><label for="file">Ou un fichier de ton Mac :</label><input id="file" type="file" accept="video/*,audio/*"></div>
+    <div class="row"><button id="noVid">Partition seule (sans vidéo)</button></div>
+    <h2>Calage sur la musique</h2>
+    <div class="row"><label for="bpm">Tempo</label><input id="bpm" type="number" min="30" max="300" step="0.1" style="width:90px"><button id="tap">Tap</button></div>
+    <div class="row"><label for="off">Mesure 1 à</label><input id="off" type="number" step="0.01" style="width:100px"><span class="small">s</span><button id="offNow">= maintenant</button><button id="offM">−0,05</button><button id="offP">+0,05</button></div>
+    <p class="small">Mets la vidéo pile sur le premier temps de la batterie, clique « = maintenant », puis tape le tempo avec « Tap ».</p>
+    <h2>Pratique</h2>
+    <div class="row" id="speeds"></div>
+    <div class="row"><button id="loopBtn">Boucle</button><label for="la">mesures</label><input id="la" type="number" min="1" style="width:70px"><label for="lb">à</label><input id="lb" type="number" min="1" style="width:70px"></div>
+    <div class="row"><button id="sndBtn" class="on">Sons de la partition</button><button id="metBtn">Clic métronome</button></div>
+  </div>
+</div>
+
+<style>
+.sec{margin-top:22px}
+.sec h2{font-size:22px;margin:0 0 4px}
+#score{background:var(--paper);border-radius:14px;padding:10px 0;max-height:420px;overflow-y:auto;border:1px solid var(--line)}
+#score svg{display:block}
+.mb{fill:transparent;cursor:pointer}.mb.sel{fill:#ffe3d9}.mb.now{fill:#ffd2c4}
+</style>
+<section class="wrap sec">
+  <h2>Partition</h2>
+  <p class="small" id="sample">Exemple : un groove rock de base à 74 BPM, pas encore la vraie partie de Hotel California. Corrige-la mesure par mesure en dessous. Clique sur une mesure pour la sélectionner et y aller.</p>
+  <div id="score"></div>
+</section>
+
+<style>
+.grid{display:grid;grid-template-columns:7.5em repeat(16,minmax(0,1fr));gap:3px;margin-top:10px;overflow-x:auto}
+.grid .h{font-size:12px;color:var(--mute);text-align:center}
+.grid .n{font-size:14px;align-self:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c{min-height:34px;padding:0;border-radius:6px;background:var(--card)}
+.c.b{background:light-dark(#efe6e1,#33202a)}
+.c.on{background:var(--acc);border-color:var(--acc)}
+.c.now{outline:2px solid var(--ink)}
+@media(max-width:600px){.grid{grid-template-columns:4.6em repeat(16,minmax(18px,1fr))}.grid .n{font-size:12px}}
+</style>
+<section class="wrap sec">
+  <h2 id="edTitle">Mesure 1</h2>
+  <div class="row">
+    <button id="prevM">◀</button><button id="nextM">▶</button>
+    <button id="addM">+ Ajouter (copie)</button><button id="delM">Supprimer</button><button id="clrM">Effacer</button>
+    <button id="cpM">Copier</button><button id="psM">Coller</button><button id="psAll">Coller sur toutes les suivantes</button>
+    <button id="undo">Annuler</button><button id="lis">🔊 Écouter la mesure</button>
+  </div>
+  <div class="grid" id="grid"></div>
+</section>
+
+<style>
+footer{margin:28px 0 40px}
+</style>
+<footer class="wrap">
+  <div class="row"><button id="exp">Exporter la partition (.json)</button><label for="imp">Importer :</label><input id="imp" type="file" accept=".json,application/json"></div>
+  <p class="small" style="margin-top:8px">Tout est enregistré automatiquement dans ce navigateur. Raccourcis : espace = lecture/pause, Ctrl/Cmd+Z = annuler.</p>
+</footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const INST=[
+ {k:'cr',n:'Crash',s:-2,x:1},{k:'ri',n:'Ride',s:0,x:1},{k:'hh',n:'Charley',s:-1,x:1},
+ {k:'t1',n:'Tom 1',s:1},{k:'t2',n:'Tom 2',s:2},{k:'sn',n:'Caisse claire',s:3},
+ {k:'ft',n:'Tom basse',s:5},{k:'bd',n:'Grosse caisse',s:7}];
+const empty=()=>Object.fromEntries(INST.map(i=>[i.k,Array(16).fill(0)]));
+function groove(crash){const m=empty();for(let i=0;i<16;i+=2)m.hh[i]=1;m.sn[4]=m.sn[12]=1;m.bd[0]=m.bd[8]=m.bd[10]=1;if(crash){m.cr[0]=1;m.hh[0]=0}return m}
+const KEY='batterieStudio.v1';
+let S={yt:'https://www.youtube.com/watch?v=dLl4PZtxia8',bpm:74,offset:0,measures:Array.from({length:8},(_,i)=>groove(i===0))};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.measures&&s.measures.length)S=s}catch(e){}
+let sel=0,clip=null,undoS=[],loop={on:false,a:1,b:2},rate=1,snd=true,met=false;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const snap=()=>{undoS.push(JSON.stringify(S.measures));if(undoS.length>60)undoS.shift()};
+
+/* ---------- Audio ---------- */
+let ac=null,nb=null;
+function A(){if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();const n=ac.sampleRate;nb=ac.createBuffer(1,n,n);const d=nb.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1}if(ac.state==='suspended')ac.resume();return ac}
+function env(g,t,v,d){g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d)}
+function tone(f1,f2,d,v,w){const a=A(),t=a.currentTime+(w||0),o=a.createOscillator(),g=a.createGain();o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(f2,t+d);env(g,t,v,d);o.connect(g).connect(a.destination);o.start(t);o.stop(t+d)}
+function noise(type,f,d,v,w){const a=A(),t=a.currentTime+(w||0),s=a.createBufferSource(),fl=a.createBiquadFilter(),g=a.createGain();s.buffer=nb;fl.type=type;fl.frequency.value=f;env(g,t,v,d);s.connect(fl).connect(g).connect(a.destination);s.start(t);s.stop(t+d)}
+const SND={bd:w=>tone(140,45,.35,1,w),sn:w=>{noise('bandpass',1800,.18,.7,w);tone(220,160,.1,.35,w)},hh:w=>noise('highpass',8000,.05,.35,w),ri:w=>noise('highpass',6000,.35,.2,w),cr:w=>noise('highpass',5000,1.1,.35,w),t1:w=>tone(260,180,.3,.7,w),t2:w=>tone(200,140,.3,.7,w),ft:w=>tone(130,90,.4,.8,w)};
+const clickS=(acc,w)=>tone(acc?1600:1100,acc?1600:1100,.04,.3,w);
+function hitStep(m,i,w){const M=S.measures[m];if(!M)return;if(snd)INST.forEach(x=>{if(M[x.k][i])SND[x.k](w)});if(met&&i%4===0)clickS(i===0,w)}
+
+/* ---------- Lecteurs ---------- */
+let src='none',yt=null,ytOk=false,ytLast=-1,ytAt=0;
+const vid=$('#vid'),msg=$('#msg'),clk={on:false,t0:0,base:0};
+function ytId(u){const m=String(u).match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/);return m?m[1]:(/^[\w-]{11}$/.test(u)?u:null)}
+function now(){
+ if(src==='yt'&&ytOk){const t=yt.getCurrentTime()||0,p=performance.now();if(t!==ytLast){ytLast=t;ytAt=p;return t}return yt.getPlayerState()===1?t+(p-ytAt)/1000*rate:t}
+ if(src==='file')return vid.currentTime;
+ return clk.on?clk.base+(performance.now()-clk.t0)/1000*rate:clk.base}
+function playing(){if(src==='yt')return ytOk&&yt.getPlayerState()===1;if(src==='file')return !vid.paused;return clk.on}
+function play(){A();if(src==='yt'&&ytOk)yt.playVideo();else if(src==='file')vid.play();else if(!clk.on){clk.t0=performance.now();clk.on=true}}
+function pause(){if(src==='yt'&&ytOk)yt.pauseVideo();else if(src==='file')vid.pause();else{clk.base=now();clk.on=false}}
+function seek(t){t=Math.max(0,t);if(src==='yt'&&ytOk){yt.seekTo(t,true);ytLast=t;ytAt=performance.now()}else if(src==='file')vid.currentTime=t;else{clk.base=t;clk.t0=performance.now()}lastG=null}
+function setRate(r){rate=r;if(src==='yt'&&ytOk)yt.setPlaybackRate(r);vid.playbackRate=r;if(src==='none'&&clk.on){clk.base=now();clk.t0=performance.now()}}
+function showMsg(t){msg.textContent=t;msg.hidden=!t}
+function useNone(){if(ytOk)yt.pauseVideo();vid.pause();src='none';$('#yt').hidden=true;vid.hidden=true;showMsg('Mode partition seule : appuie sur Jouer pour écouter la partition.')}
+function loadYt(u){
+ const id=ytId(u);if(!id){showMsg('Lien YouTube non reconnu.');return}
+ S.yt=u;save();vid.pause();vid.hidden=true;$('#yt').hidden=false;src='yt';showMsg('Chargement de la vidéo…');
+ if(yt&&ytOk){yt.loadVideoById(id);yt.pauseVideo();showMsg('');return}
+ const mk=()=>{yt=new YT.Player('yt',{videoId:id,playerVars:{rel:0,playsinline:1,origin:location.origin&&location.origin!=='null'?location.origin:undefined},events:{
+  onReady:()=>{ytOk=true;showMsg('');yt.setPlaybackRate(rate)},
+  onError:e=>showMsg('YouTube refuse de lire la vidéo ici (erreur '+e.data+'). Si tu as ouvert le fichier directement depuis le Finder, lance-le avec un petit serveur local (voir le message de Claude), ou charge un fichier vidéo de ton Mac à droite.')}})};
+ if(window.YT&&YT.Player)mk();else{window.onYouTubeIframeAPIReady=mk;const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>showMsg('Impossible de charger le lecteur YouTube. Charge plutôt un fichier vidéo de ton Mac.');document.body.appendChild(s)}
+ if(location.protocol==='file:')setTimeout(()=>{if(!ytOk)showMsg('La vidéo YouTube ne se charge pas quand la page est ouverte directement depuis le Finder. Lance-la avec un petit serveur local (voir le message de Claude) ou charge un fichier vidéo de ton Mac à droite.')},6000)}
+$('#loadYt').onclick=()=>loadYt($('#url').value.trim());
+$('#file').onchange=e=>{const f=e.target.files[0];if(!f)return;if(ytOk)yt.pauseVideo();vid.src=URL.createObjectURL(f);vid.hidden=false;vid.controls=true;$('#yt').hidden=true;src='file';showMsg('');vid.playbackRate=rate};
+$('#noVid').onclick=useNone;
+$('#play').onclick=()=>playing()?pause():play();
+$('#back').onclick=()=>seek(loop.on?S.offset+(loop.a-1)*mlen():0);
+document.addEventListener('keydown',e=>{if(e.target.closest('input'))return;if(e.code==='Space'){e.preventDefault();playing()?pause():play()}if((e.metaKey||e.ctrlKey)&&e.key==='z'){e.preventDefault();doUndo()}});
+
+/* ---------- Calage ---------- */
+const mlen=()=>4*60/S.bpm;
+const bpmI=$('#bpm'),offI=$('#off');
+function syncInputs(){bpmI.value=+S.bpm.toFixed(1);offI.value=+S.offset.toFixed(2)}
+bpmI.onchange=()=>{const v=+bpmI.value;if(v>=30&&v<=300){S.bpm=v;save()}syncInputs()};
+offI.onchange=()=>{S.offset=+offI.value||0;save();syncInputs()};
+$('#offNow').onclick=()=>{S.offset=now();save();syncInputs()};
+$('#offM').onclick=()=>{S.offset-=.05;save();syncInputs()};
+$('#offP').onclick=()=>{S.offset+=.05;save();syncInputs()};
+let taps=[];$('#tap').onclick=()=>{const t=performance.now();taps=taps.filter(x=>t-x<3000);taps.push(t);if(taps.length>=4){const d=(taps[taps.length-1]-taps[0])/(taps.length-1);S.bpm=Math.round(60000/d*10)/10;save();syncInputs()}};
+
+/* ---------- Pratique ---------- */
+$('#speeds').innerHTML=[.5,.75,1].map(r=>`<button data-r="${r}" class="${r===1?'on':''}">${r*100} %</button>`).join('');
+$('#speeds').onclick=e=>{const b=e.target.closest('button');if(!b)return;setRate(+b.dataset.r);[...$('#speeds').children].forEach(x=>x.classList.toggle('on',x===b))};
+const la=$('#la'),lb=$('#lb');la.value=1;lb.value=2;
+function readLoop(){const n=S.measures.length;loop.a=Math.min(Math.max(1,+la.value||1),n);loop.b=Math.min(Math.max(loop.a,+lb.value||loop.a),n);la.value=loop.a;lb.value=loop.b}
+la.onchange=lb.onchange=readLoop;
+$('#loopBtn').onclick=e=>{readLoop();loop.on=!loop.on;e.target.classList.toggle('on',loop.on);if(loop.on)seek(S.offset+(loop.a-1)*mlen())};
+$('#sndBtn').onclick=e=>{snd=!snd;e.target.classList.toggle('on',snd)};
+$('#metBtn').onclick=e=>{met=!met;e.target.classList.toggle('on',met)};
+
+/* ---------- Partition (SVG) ---------- */
+let pos=[];
+function render(){
+ const box=$('#score'),W=box.clientWidth||800,per=Math.max(1,Math.min(4,Math.floor(W/240))),mw=W/per,lh=9,top=48,H=top+lh*4+34,pad=16;
+ let out='';pos=[];
+ for(let r=0;r<S.measures.length;r+=per){
+  let g='',bg='';const cnt=Math.min(per,S.measures.length-r);
+  for(let l=0;l<5;l++)g+=`<line x1="4" x2="${cnt*mw-4}" y1="${top+l*lh}" y2="${top+l*lh}" stroke="#8a7f82" stroke-width="1"/>`;
+  for(let j=0;j<cnt;j++){
+   const m=r+j,x0=j*mw,M=S.measures[m],iw=mw-pad*2,sx=i=>x0+pad+(i+.5)*iw/16,beamY=top-lh*2.6;
+   pos[m]={row:r/per,x0,iw,pad};
+   bg+=`<rect class="mb${m===sel?' sel':''}" data-m="${m}" x="${x0+2}" y="6" width="${mw-4}" height="${H-12}" rx="6"/>`;
+   g+=`<text x="${x0+8}" y="18" font-size="11" fill="#8a7f82" pointer-events="none">${m+1}</text>`;
+   g+=`<line x1="${x0+mw-4}" x2="${x0+mw-4}" y1="${top}" y2="${top+lh*4}" stroke="#1d1216" stroke-width="1.3"/>`;
+   const cols=[];
+   for(let i=0;i<16;i++){
+    const hits=INST.filter(x=>M[x.k][i]);if(!hits.length)continue;
+    const x=sx(i);let low=-1e9;cols.push(i);
+    hits.forEach(h=>{const y=top+h.s*lh/2;low=Math.max(low,y);
+     if(h.s<=-2)g+=`<line x1="${x-8}" x2="${x+8}" y1="${top-lh}" y2="${top-lh}" stroke="#1d1216"/>`;
+     g+=h.x?`<path d="M${x-4} ${y-4}L${x+4} ${y+4}M${x-4} ${y+4}L${x+4} ${y-4}" stroke="#1d1216" stroke-width="1.6"/>`:`<ellipse cx="${x}" cy="${y}" rx="5" ry="3.8" transform="rotate(-20 ${x} ${y})" fill="#1d1216"/>`});
+    g+=`<line x1="${x+4.5}" x2="${x+4.5}" y1="${low}" y2="${beamY}" stroke="#1d1216" stroke-width="1.2"/>`}
+   for(let b=0;b<4;b++){
+    const c=cols.filter(i=>i>=b*4&&i<b*4+4);if(!c.length)continue;
+    const odd=c.some(i=>i%2),x1=sx(c[0])+4.5,x2=sx(c[c.length-1])+4.5;
+    if(c.length>1){g+=`<rect x="${x1}" y="${beamY}" width="${x2-x1+1}" height="3.5" fill="#1d1216"/>`;if(odd)g+=`<rect x="${x1}" y="${beamY+6}" width="${x2-x1+1}" height="3.5" fill="#1d1216"/>`}
+    else if(c[0]%4){g+=`<path d="M${x1} ${beamY}q7 6 4 14" stroke="#1d1216" fill="none" stroke-width="1.6"/>`;if(odd)g+=`<path d="M${x1} ${beamY+6}q7 6 4 14" stroke="#1d1216" fill="none" stroke-width="1.6"/>`}}
+  }
+  out+=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" data-row="${r/per}">${bg}${g}<line class="cur" x1="0" x2="0" y1="${top-lh*3.2}" y2="${top+lh*5}" stroke="#ff5a36" stroke-width="2.5" visibility="hidden"/></svg>`}
+ box.innerHTML=out;rows=[...box.querySelectorAll('svg')];curRow=-1}
+let rows=[],curRow=-1;
+$('#score').onclick=e=>{const r=e.target.closest('.mb');if(!r)return;sel=+r.dataset.m;seek(S.offset+sel*mlen());render();grid()};
+new ResizeObserver(()=>render()).observe($('#score'));
+
+/* ---------- Éditeur ---------- */
+function grid(){
+ const M=S.measures[sel];$('#edTitle').textContent=`Mesure ${sel+1} sur ${S.measures.length}`;
+ let h='<div></div>'+Array.from({length:16},(_,i)=>`<div class="h">${['1','e','&','a'][i%4]==='1'?i/4+1:['1','e','&','a'][i%4]}</div>`).join('');
+ h+=INST.map(x=>`<div class="n">${x.n}</div>`+M[x.k].map((v,i)=>`<button class="c${i%4===0?' b':''}${v?' on':''}" data-k="${x.k}" data-i="${i}" aria-label="${x.n} ${i+1}"></button>`).join('')).join('');
+ $('#grid').innerHTML=h}
+$('#grid').onclick=e=>{const b=e.target.closest('.c');if(!b)return;snap();const a=S.measures[sel][b.dataset.k],i=+b.dataset.i;a[i]=a[i]?0:1;if(a[i]){A();SND[b.dataset.k]()}save();render();grid()};
+const go=m=>{sel=Math.max(0,Math.min(S.measures.length-1,m));render();grid()};
+$('#prevM').onclick=()=>go(sel-1);$('#nextM').onclick=()=>go(sel+1);
+$('#addM').onclick=()=>{snap();S.measures.splice(sel+1,0,JSON.parse(JSON.stringify(S.measures[sel])));save();go(sel+1)};
+$('#delM').onclick=()=>{if(S.measures.length<2)return;snap();S.measures.splice(sel,1);save();go(sel)};
+$('#clrM').onclick=()=>{snap();S.measures[sel]=empty();save();go(sel)};
+$('#cpM').onclick=()=>{clip=JSON.stringify(S.measures[sel])};
+$('#psM').onclick=()=>{if(!clip)return;snap();S.measures[sel]=JSON.parse(clip);save();go(sel)};
+$('#psAll').onclick=()=>{const c=clip||JSON.stringify(S.measures[sel]);snap();for(let m=sel+1;m<S.measures.length;m++)S.measures[m]=JSON.parse(c);save();go(sel)};
+function doUndo(){const u=undoS.pop();if(!u)return;S.measures=JSON.parse(u);save();go(sel)}
+$('#undo').onclick=doUndo;
+$('#lis').onclick=()=>{A();const st=60/S.bpm/4/rate;for(let i=0;i<16;i++)hitStep(sel,i,i*st)};
+
+/* ---------- Export / import ---------- */
+$('#exp').onclick=()=>{const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='partition-batterie.json';document.body.appendChild(a);a.click();a.remove()};
+$('#imp').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{try{const s=JSON.parse(t);if(!s.measures)throw 0;snap();S=Object.assign({bpm:120,offset:0},s);save();syncInputs();go(0)}catch(x){$('#sample').textContent='Fichier non reconnu.'}})};
+
+/* ---------- Boucle principale ---------- */
+let lastG=null,lastSel=-1;
+function tick(){
+ const t=now(),beat=(t-S.offset)*S.bpm/60,g=Math.floor(beat*4);
+ if(playing()){
+  if(lastG!==null&&g>lastG&&g-lastG<=2)for(let s=lastG+1;s<=g;s++){const m=Math.floor(s/16);if(m>=0)hitStep(m,s-m*16)}
+  if(loop.on&&t>=S.offset+loop.b*mlen()-.01){seek(S.offset+(loop.a-1)*mlen())}
+ }
+ lastG=g;
+ const m=Math.floor(beat/4),p=pos[m];
+ if(rows[curRow])rows[curRow].querySelector('.cur').setAttribute('visibility','hidden');
+ if(p&&beat>=0){const L=rows[p.row].querySelector('.cur'),x=p.x0+p.pad+(beat/4-m)*p.iw;L.setAttribute('x1',x);L.setAttribute('x2',x);L.setAttribute('visibility','visible');if(p.row!==curRow&&playing())rows[p.row].scrollIntoView({block:'nearest'});curRow=p.row;
+  if(playing()&&m!==lastSel){lastSel=m;sel=m;document.querySelectorAll('.mb').forEach(r=>r.classList.toggle('sel',+r.dataset.m===m));grid()}}
+ const mm=Math.floor(t/60),ss=(t%60).toFixed(1).padStart(4,'0');
+ $('#clock').textContent=`${mm}:${ss} · mesure ${m>=0&&m<S.measures.length?m+1:'–'}`;
+ $('#play').textContent=playing()?'❚❚ Pause':'▶ Jouer';
+ requestAnimationFrame(tick)}
+
+$('#url').value=S.yt||'';syncInputs();render();grid();
+if(S.yt)loadYt(S.yt);else useNone();
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
